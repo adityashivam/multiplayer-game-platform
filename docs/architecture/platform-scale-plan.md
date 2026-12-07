@@ -59,6 +59,7 @@ Change these here if they turn out wrong; every design decision that depends on 
 | A3 | Start low-cost and scale with usage. |
 | A4 | Third-party developer games are a future goal, so sandboxing is part of the design. |
 | A5 | "Millions of users" means registered users; concurrent peak is sized separately in Step 0. |
+| A6 | Production runs on AWS, starting in ap-south-1 (Mumbai). Render keeps hosting the current app until the move. |
 
 ## Roadmap
 
@@ -97,7 +98,7 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 ### Phase 4: Scale out game servers
 
 - **16a. Kubernetes fundamentals:** a local cluster (kind or k3d); Pods, Deployments, Services, Ingress, ConfigMaps and Secrets; liveness and readiness probes wired to Step 4; resource requests and limits; rolling updates and rollbacks. Run the platform service, a game server, Postgres and Redis in the cluster.
-- **16b. Infrastructure as code and environments:** Helm or Kustomize for Kubernetes manifests, Terraform (or OpenTofu) for cloud resources, and separate dev, staging and production environments built from the same code.
+- **16b. Infrastructure as code and environments:** Helm or Kustomize for Kubernetes manifests, Terraform (or OpenTofu) for cloud resources, and separate dev, staging and production environments built from the same code. Starts with AWS account foundations before the first paid resource: no root-user access keys, MFA, IAM roles, budget alarms, and resource tags for cost tracking.
 - **17. Room directory:** which server owns each room (Redis).
 - **18. Room allocation service:** create rooms on the least-loaded server.
 - **19. Gateway routing:** route each connection to the owning server with signed join tickets.
@@ -154,6 +155,32 @@ Where each topic is learned. A topic usually returns in later steps at larger sc
 | Reliability: SLOs, alerting, incidents, chaos | 4, 38, 38a |
 | Cost engineering | 0, 21, 39 |
 
+## AWS mapping
+
+Production runs on AWS (A6). Build with portable tools (Docker, Kubernetes, Terraform, Postgres, Redis) and run them on AWS managed services, so each concept is learned once and works elsewhere, while the AWS side is learned too. Step 0 confirms each choice with the cost model.
+
+| Need | AWS service | Steps |
+|------|-------------|-------|
+| Container registry | Amazon ECR | 5 |
+| Logs, metrics, alarms | Amazon CloudWatch, alongside Prometheus and Grafana (self-run or Amazon Managed Service for Prometheus and Amazon Managed Grafana) | 7, 38a |
+| Login secrets and keys | AWS Secrets Manager, IAM roles for service accounts | 14, 16b |
+| PostgreSQL | Amazon RDS for PostgreSQL (Aurora if needed later) | 15 |
+| Network | VPC, private and public subnets, security groups | 16b |
+| Kubernetes | Amazon EKS with EC2 worker nodes; kind or k3d locally first | 16a, 16b, 22 |
+| Infrastructure as code | Terraform with the AWS provider, state in S3 | 16b |
+| Redis | Amazon ElastiCache | 17, 24, 28 |
+| Game server fleet | Agones on EKS (Amazon GameLift is the managed alternative) | 18, 22 |
+| Load balancing | Network Load Balancer for game traffic, Application Load Balancer for HTTP | 19 |
+| Regions and DNS | ap-south-1 (Mumbai) first, ap-south-2 (Hyderabad) next; Route 53 latency-based routing | 23 |
+| Voice relay | coturn on EC2 in each region; LiveKit on EKS | 30 |
+| Push notifications | Amazon SNS mobile push | 29, 36 |
+| Event stream and analytics | NATS on EKS (Amazon MSK if Kafka is needed), raw events in S3, ClickHouse | 31 |
+| Game assets | Amazon CloudFront in front of S3 | 32 |
+| Backups and recovery | RDS automated snapshots, AWS Backup, cross-region S3 copies | 38 |
+| Cost control | AWS Budgets, Cost Explorer, cost allocation tags, Savings Plans; Spot instances only for capacity that can be interrupted | 0, 21, 39 |
+
+Fixed monthly costs to watch, because they run even with no players: each EKS cluster's control plane, NAT gateways, load balancers, and idle RDS and ElastiCache instances. This is why Kubernetes is learned on a local cluster first and the first AWS environment is kept small. Check current AWS pricing in Step 0.
+
 ## Progress tracker
 
 | Step | Status | Commit | Notes |
@@ -175,12 +202,15 @@ Record each significant decision: date, decision, alternatives considered, reaso
 | 2026-11-14 | Use proven infrastructure: PostgreSQL, Redis, NATS (Kafka/Redpanda if needed), ClickHouse (later), LiveKit + coturn for voice, Kubernetes + Agones (later) for the game fleet, a CDN for assets | Build equivalents in-house | Each is a mature, purpose-built tool; building them would dominate the project (A3). |
 | 2026-11-14 | Adopt TypeScript (strict), migrating gradually | Keep JavaScript with JSDoc and `tsc --checkJs` | Owner decision for long-term safety at platform scale and with more contributors. Toolchain set up in Step 6; modules migrate as they are touched, shared contracts first. |
 | 2026-12-07 | Learn and run the operations stack on this project: Docker from Step 4a, local Kubernetes (kind or k3d) from Step 16a, Terraform and staged environments from Step 16b, continuous delivery in Step 22a, reliability practice in Step 38a | Stay on a managed platform (Render) throughout; move straight to a paid managed Kubernetes cluster | Owner goal to learn running a platform for millions end to end. Local clusters teach the same Kubernetes concepts at no cost; a paid cluster has a fixed monthly cost not justified at current load (A3). |
+| 2026-12-07 | Production hosting on AWS, starting in ap-south-1 (Mumbai) | Stay on Render; Google Cloud; Azure; low-cost VPS providers | Owner choice. AWS has Indian regions (Mumbai, Hyderabad) and managed versions of the planned stack (EKS, RDS, ElastiCache, CloudFront). Running portable tools on its managed services keeps the skills transferable and lock-in low (A2, A3, A6). |
 
 ## Open questions
 
 - Concurrent peak users target (affects Step 0 sizing; see A5).
-- Hosting provider and budget limit (affects Phase 4; see A3).
-- Production Kubernetes: a managed service (EKS, GKE, AKS, or a lower-cost provider) or k3s on rented VMs (decided in Step 16b with the cost model from Step 0).
+- Monthly AWS budget limit (affects every paid step; see A3).
+- When to move production from Render to AWS (decided in Step 0).
+- Production Kubernetes on AWS: Amazon EKS or k3s on EC2 (decided in Step 16b with the cost model from Step 0).
+- Game server fleet: Agones on EKS or Amazon GameLift (decided in Step 18).
 - Mobile app technology: wrapped web app or native shell (affects Step 36).
 - Simulation language: stay in TypeScript or move hot simulation code to Rust/WebAssembly (decided by Step 21 load-test results).
 - Unreliable transport server: Node, or a small Go gateway if Node's WebTransport support is not production-ready (decided in Step 12).
