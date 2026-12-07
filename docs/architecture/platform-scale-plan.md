@@ -10,6 +10,7 @@ Living plan for growing the Kaboom platform into a production game platform whil
 
 1. **Build** the platform into a product that serves millions of users with lakhs (hundreds of thousands) of concurrent game rooms.
 2. **Learn** system design for real-time multiplayer platforms by understanding each part before and while building it.
+3. **Learn to run it:** the operations side of a platform for millions, hands-on: containers (Docker), orchestration (Kubernetes), infrastructure as code, CI/CD, observability, load testing, reliability practice (SLOs, alerting, incident handling), and cost control.
 
 ## Requirements
 
@@ -22,7 +23,7 @@ Living plan for growing the Kaboom platform into a production game platform whil
 | Clients | Web now, mobile app later, sharing the same backend APIs. |
 | Efficiency and cost | Low CPU, memory, and bandwidth per room and per player; infrastructure cost that grows slower than usage; idle capacity scaled down. Tracked as cost per 1,000 concurrent players and per 1,000 concurrent rooms. |
 | Quality | No compromise on architecture or coding standards: Clean Architecture base and [AGENTS.md](../../AGENTS.md) rules, tests, observability, security. |
-| Learning | Each step teaches its concept, trade-offs, and how large platforms solve it. |
+| Learning | Each step teaches its concept, trade-offs, and how large platforms solve it. Operations tools are learned by using them on this project, from a laptop up to production; see the [learning map](#learning-map). |
 
 ## Principles
 
@@ -32,6 +33,8 @@ Living plan for growing the Kaboom platform into a production game platform whil
 - **Measure, don't guess.** Capacity numbers come from load tests and probes, not assumptions.
 - **Efficiency and cost are design inputs, not a final phase.** Every step states its effect on CPU, memory, bandwidth, and monthly cost. Prefer the cheapest design that meets the requirements: optimize per-room cost before adding servers, pay only for capacity in use, and choose managed services only where they cost less than running the equivalent.
 - **One step at a time.** Each step is explained, built, verified, and committed before the next one starts.
+- **Meet each tool when the project needs it.** Docker, Kubernetes, Terraform and the rest each enter at the step whose problem they solve, so the reason for the tool is learned along with its use.
+- **Local first, cloud when load requires it.** Docker Compose and a local Kubernetes cluster (kind or k3d) teach the same concepts at no cost. Paid cloud clusters come only when measured load or a production need justifies their monthly cost (A3).
 
 ## Working method
 
@@ -59,7 +62,7 @@ Change these here if they turn out wrong; every design decision that depends on 
 
 ## Roadmap
 
-This is a draft order. Step 0 produces the target architecture and may reorder or refine later steps.
+This is a draft order. Step 0 produces the target architecture and may reorder or refine later steps. Steps with a letter (such as 4a) were added after the first draft, so existing step numbers stay stable.
 
 ### Step 0: Target architecture
 
@@ -71,9 +74,10 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 - **2. Secure room identity:** cryptographic room ids, server-issued rooms only, room caps.
 - **3. Abuse limits and backpressure:** per-socket rate limits, message size limits, slow-client handling.
 - **4. Health, readiness, and graceful shutdown:** draining deploys that let matches finish.
-- **5. CI and code quality gates:** GitHub Actions, lint, JSDoc type checking, build and test on every change.
+- **4a. Containers with Docker:** a multi-stage Dockerfile (small image, non-root user, health check), Docker Compose for the local stack, image layers and caching. Measure image size, startup time and memory per container. The same image runs on a laptop, in CI and in production.
+- **5. CI and code quality gates:** GitHub Actions, lint, JSDoc type checking, build and test on every change, and build, scan and publish the Docker image to a registry.
 - **6. TypeScript foundation:** strict `tsconfig`, type checking in CI, build/run pipeline for server and browser bundles, migrate shared contracts (`public/platform/shared/`) first, then modules as they are touched.
-- **7. Observability basics:** structured logs, metrics (rooms, sockets, tick time, dropped steps), error reporting.
+- **7. Observability basics:** structured logs, metrics (rooms, sockets, tick time, dropped steps), error reporting. Run Prometheus and Grafana in Docker Compose to learn the three pillars: logs, metrics and traces.
 
 ### Phase 2: Network resilience
 
@@ -92,12 +96,15 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 
 ### Phase 4: Scale out game servers
 
+- **16a. Kubernetes fundamentals:** a local cluster (kind or k3d); Pods, Deployments, Services, Ingress, ConfigMaps and Secrets; liveness and readiness probes wired to Step 4; resource requests and limits; rolling updates and rollbacks. Run the platform service, a game server, Postgres and Redis in the cluster.
+- **16b. Infrastructure as code and environments:** Helm or Kustomize for Kubernetes manifests, Terraform (or OpenTofu) for cloud resources, and separate dev, staging and production environments built from the same code.
 - **17. Room directory:** which server owns each room (Redis).
 - **18. Room allocation service:** create rooms on the least-loaded server.
 - **19. Gateway routing:** route each connection to the owning server with signed join tickets.
 - **20. Multi-core sharding:** rooms spread across worker threads or processes.
 - **21. Load testing and capacity limits:** measured rooms per core and per server, and the resulting cost per 1,000 concurrent rooms and players.
-- **22. Autoscaling and zero-downtime deploys:** add and drain servers safely.
+- **22. Autoscaling and zero-downtime deploys:** add and drain servers safely. Kubernetes Horizontal Pod Autoscaler for platform services; Agones fleets, allocation and fleet autoscaling for game servers, because a game server holding live matches cannot be stopped like a stateless web pod.
+- **22a. Continuous delivery:** every merge deploys to staging automatically; production is promoted from staging with GitOps (Argo CD) or a gated pipeline, with canary releases and one-step rollback.
 - **23. Multi-region placement:** latency probes and region selection.
 
 ### Phase 5: Social platform
@@ -123,7 +130,29 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 
 - **37. Security review and hardening.**
 - **38. Backups, disaster recovery, incident response.**
+- **38a. Reliability practice:** service level objectives (SLOs) and error budgets, alerts on user-facing symptoms, on-call runbooks, blameless postmortems, and chaos drills (kill a node or a region during a load test and watch the platform recover).
 - **39. Cost monitoring and optimization:** cost dashboards and budget alerts. Cost is designed in from Step 0; this step adds ongoing tracking.
+
+## Learning map
+
+Where each topic is learned. A topic usually returns in later steps at larger scale.
+
+| Topic | Steps |
+|-------|-------|
+| System design: requirements, capacity math, trade-offs | 0, then every step's Learn and Design |
+| Real-time netcode: prediction, buffering, transports | 8–13 |
+| Docker and container images | 4a, 5 |
+| Kubernetes: workloads, networking, probes, rollouts | 16a, 20, 22 |
+| Game server orchestration (Agones) | 18, 22 |
+| Infrastructure as code and environments (Terraform, Helm) | 16b, 23 |
+| CI/CD and GitOps | 5, 22a |
+| Databases, caching, messaging (Postgres, Redis, NATS) | 15, 17, 24–31 |
+| Load balancing, gateways, multi-region | 19, 23, 30 |
+| Observability: logs, metrics, traces, dashboards | 7, 21, 38a |
+| Load testing and capacity planning | 21 |
+| Security | 1–3, 14, 34, 37 |
+| Reliability: SLOs, alerting, incidents, chaos | 4, 38, 38a |
+| Cost engineering | 0, 21, 39 |
 
 ## Progress tracker
 
@@ -145,11 +174,13 @@ Record each significant decision: date, decision, alternatives considered, reaso
 | 2026-11-14 | Escape hatch for simulation cost: Rust compiled to WebAssembly for hot simulation code, shared by browser and server | Full server rewrite | Keeps one source of truth for game rules while reaching native speed. Used only if Step 21 shows simulation CPU is the cost driver after JavaScript optimizations. |
 | 2026-11-14 | Use proven infrastructure: PostgreSQL, Redis, NATS (Kafka/Redpanda if needed), ClickHouse (later), LiveKit + coturn for voice, Kubernetes + Agones (later) for the game fleet, a CDN for assets | Build equivalents in-house | Each is a mature, purpose-built tool; building them would dominate the project (A3). |
 | 2026-11-14 | Adopt TypeScript (strict), migrating gradually | Keep JavaScript with JSDoc and `tsc --checkJs` | Owner decision for long-term safety at platform scale and with more contributors. Toolchain set up in Step 6; modules migrate as they are touched, shared contracts first. |
+| 2026-12-07 | Learn and run the operations stack on this project: Docker from Step 4a, local Kubernetes (kind or k3d) from Step 16a, Terraform and staged environments from Step 16b, continuous delivery in Step 22a, reliability practice in Step 38a | Stay on a managed platform (Render) throughout; move straight to a paid managed Kubernetes cluster | Owner goal to learn running a platform for millions end to end. Local clusters teach the same Kubernetes concepts at no cost; a paid cluster has a fixed monthly cost not justified at current load (A3). |
 
 ## Open questions
 
 - Concurrent peak users target (affects Step 0 sizing; see A5).
 - Hosting provider and budget limit (affects Phase 4; see A3).
+- Production Kubernetes: a managed service (EKS, GKE, AKS, or a lower-cost provider) or k3s on rented VMs (decided in Step 16b with the cost model from Step 0).
 - Mobile app technology: wrapped web app or native shell (affects Step 36).
 - Simulation language: stay in TypeScript or move hot simulation code to Rust/WebAssembly (decided by Step 21 load-test results).
 - Unreliable transport server: Node, or a small Go gateway if Node's WebTransport support is not production-ready (decided in Step 12).
