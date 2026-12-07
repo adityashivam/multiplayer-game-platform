@@ -11,6 +11,7 @@ Living plan for growing the Kaboom platform into a production game platform whil
 1. **Build** the platform into a product that serves millions of users with lakhs (hundreds of thousands) of concurrent game rooms.
 2. **Learn** system design for real-time multiplayer platforms by understanding each part before and while building it.
 3. **Learn to run it:** the operations side of a platform for millions, hands-on: containers (Docker), orchestration (Kubernetes), infrastructure as code, CI/CD, observability, load testing, reliability practice (SLOs, alerting, incident handling), and cost control.
+4. **Stay portable:** be able to move to another cloud provider quickly if price, reliability, policy or region needs change. See [Portability](#portability).
 
 ## Requirements
 
@@ -35,6 +36,7 @@ Living plan for growing the Kaboom platform into a production game platform whil
 - **One step at a time.** Each step is explained, built, verified, and committed before the next one starts.
 - **Meet each tool when the project needs it.** Docker, Kubernetes, Terraform and the rest each enter at the step whose problem they solve, so the reason for the tool is learned along with its use.
 - **Local first, cloud when load requires it.** Docker Compose and a local Kubernetes cluster (kind or k3d) teach the same concepts at no cost. Paid cloud clusters come only when measured load or a production need justifies their monthly cost (A3).
+- **Portable by default.** Use a cloud service only when it speaks an open protocol that other providers also offer (Kubernetes, PostgreSQL, Redis, the S3 API, OIDC). Provider-specific services need a decision log entry with an adapter and an exit plan. Proven by a local cluster in CI on every change and a provider exit drill (Step 23a).
 
 ## Working method
 
@@ -76,7 +78,7 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 - **3. Abuse limits and backpressure:** per-socket rate limits, message size limits, slow-client handling.
 - **4. Health, readiness, and graceful shutdown:** draining deploys that let matches finish.
 - **4a. Containers with Docker:** a multi-stage Dockerfile (small image, non-root user, health check), Docker Compose for the local stack, image layers and caching. Measure image size, startup time and memory per container. The same image runs on a laptop, in CI and in production.
-- **5. CI and code quality gates:** GitHub Actions, lint, JSDoc type checking, build and test on every change, and build, scan and publish the Docker image to a registry.
+- **5. CI and code quality gates:** GitHub Actions, lint, JSDoc type checking, build and test on every change, and build, scan and publish the Docker image to a registry. A boundary test, like `tests/platform-boundaries.test.js`, keeps cloud SDK imports inside adapter modules.
 - **6. TypeScript foundation:** strict `tsconfig`, type checking in CI, build/run pipeline for server and browser bundles, migrate shared contracts (`public/platform/shared/`) first, then modules as they are touched.
 - **7. Observability basics:** structured logs, metrics (rooms, sockets, tick time, dropped steps), error reporting. Run Prometheus and Grafana in Docker Compose to learn the three pillars: logs, metrics and traces.
 
@@ -107,6 +109,7 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 - **22. Autoscaling and zero-downtime deploys:** add and drain servers safely. Kubernetes Horizontal Pod Autoscaler for platform services; Agones fleets, allocation and fleet autoscaling for game servers, because a game server holding live matches cannot be stopped like a stateless web pod.
 - **22a. Continuous delivery:** every merge deploys to staging automatically; production is promoted from staging with GitOps (Argo CD) or a gated pipeline, with canary releases and one-step rollback.
 - **23. Multi-region placement:** latency probes and region selection.
+- **23a. Provider exit drill:** rebuild staging on a second provider from code, images and backups only, run the load test there, measure the time to switch, then tear it down. Repeat once per phase to keep the exit path working.
 
 ### Phase 5: Social platform
 
@@ -130,7 +133,7 @@ This is a draft order. Step 0 produces the target architecture and may reorder o
 ### Phase 7: Production operations
 
 - **37. Security review and hardening.**
-- **38. Backups, disaster recovery, incident response.**
+- **38. Backups, disaster recovery, incident response.** Keep one backup copy outside the main cloud provider, in a format any provider can restore (PostgreSQL dumps and write-ahead logs, S3-compatible objects).
 - **38a. Reliability practice:** service level objectives (SLOs) and error budgets, alerts on user-facing symptoms, on-call runbooks, blameless postmortems, and chaos drills (kill a node or a region during a load test and watch the platform recover).
 - **39. Cost monitoring and optimization:** cost dashboards and budget alerts. Cost is designed in from Step 0; this step adds ongoing tracking.
 
@@ -154,6 +157,7 @@ Where each topic is learned. A topic usually returns in later steps at larger sc
 | Security | 1–3, 14, 34, 37 |
 | Reliability: SLOs, alerting, incidents, chaos | 4, 38, 38a |
 | Cost engineering | 0, 21, 39 |
+| Portability and multi-cloud | 5, 16b, 23a, 38 |
 
 ## AWS mapping
 
@@ -162,24 +166,47 @@ Production runs on AWS (A6). Build with portable tools (Docker, Kubernetes, Terr
 | Need | AWS service | Steps |
 |------|-------------|-------|
 | Container registry | Amazon ECR | 5 |
-| Logs, metrics, alarms | Amazon CloudWatch, alongside Prometheus and Grafana (self-run or Amazon Managed Service for Prometheus and Amazon Managed Grafana) | 7, 38a |
-| Login secrets and keys | AWS Secrets Manager, IAM roles for service accounts | 14, 16b |
+| Logs, metrics, traces | OpenTelemetry into Prometheus, Grafana and a log store run on the cluster; CloudWatch only for AWS infrastructure metrics | 7, 38a |
+| Secrets | AWS Secrets Manager behind External Secrets Operator, so pods read plain Kubernetes Secrets; IAM roles for service accounts | 14, 16b |
 | PostgreSQL | Amazon RDS for PostgreSQL (Aurora if needed later) | 15 |
 | Network | VPC, private and public subnets, security groups | 16b |
 | Kubernetes | Amazon EKS with EC2 worker nodes; kind or k3d locally first | 16a, 16b, 22 |
 | Infrastructure as code | Terraform with the AWS provider, state in S3 | 16b |
 | Redis | Amazon ElastiCache | 17, 24, 28 |
-| Game server fleet | Agones on EKS (Amazon GameLift is the managed alternative) | 18, 22 |
+| Game server fleet | Agones on EKS (not Amazon GameLift, which runs only on AWS) | 18, 22 |
 | Load balancing | Network Load Balancer for game traffic, Application Load Balancer for HTTP | 19 |
-| Regions and DNS | ap-south-1 (Mumbai) first, ap-south-2 (Hyderabad) next; Route 53 latency-based routing | 23 |
+| Regions and DNS | ap-south-1 (Mumbai) first, ap-south-2 (Hyderabad) next; latency-based routing at a DNS host outside AWS (see Portability) | 23 |
 | Voice relay | coturn on EC2 in each region; LiveKit on EKS | 30 |
-| Push notifications | Amazon SNS mobile push | 29, 36 |
+| Push notifications | Firebase Cloud Messaging and Apple Push Notification service called directly through a notification adapter (not Amazon SNS) | 29, 36 |
 | Event stream and analytics | NATS on EKS (Amazon MSK if Kafka is needed), raw events in S3, ClickHouse | 31 |
 | Game assets | Amazon CloudFront in front of S3 | 32 |
 | Backups and recovery | RDS automated snapshots, AWS Backup, cross-region S3 copies | 38 |
 | Cost control | AWS Budgets, Cost Explorer, cost allocation tags, Savings Plans; Spot instances only for capacity that can be interrupted | 0, 21, 39 |
 
 Fixed monthly costs to watch, because they run even with no players: each EKS cluster's control plane, NAT gateways, load balancers, and idle RDS and ElastiCache instances. This is why Kubernetes is learned on a local cluster first and the first AWS environment is kept small. Check current AWS pricing in Step 0.
+
+## Portability
+
+Goal 4: move to another provider quickly. Step 0 sets the target, for example stateless services moved within hours and the whole platform within a day, with at most a few minutes of data lost. The exit drill (Step 23a) measures it.
+
+**What makes a move slow, and the answer to each**
+
+| Layer | What locks you in | How the plan avoids it |
+|-------|-------------------|------------------------|
+| Application code | Cloud SDK calls spread through the code | Ports and adapters (already the project's Clean Architecture): storage, secrets, notifications and email sit behind interfaces, with one adapter per provider. A boundary test keeps cloud SDK imports inside adapters (Step 5). |
+| Runtime | Provider-specific compute (Lambda, ECS, GameLift) | Everything runs as containers on standard Kubernetes; game servers on Agones, which runs on any Kubernetes cluster. |
+| Kubernetes manifests | Provider annotations mixed into app manifests | One base for all providers plus a thin overlay per provider (Kustomize or Helm values): `local`, `aws`, and any future one. Standard APIs only: Gateway API, cert-manager, external-dns, External Secrets Operator. |
+| Infrastructure | Terraform written directly against one provider | Terraform modules with provider-neutral inputs and outputs (`cluster`, `database`, `cache`, `object_store`, `dns`); each provider gets its own implementation of the same interface. |
+| Data | Proprietary databases (DynamoDB, Aurora-only features, Cognito user pools) | Open engines only: PostgreSQL, Redis-compatible caches, NATS, ClickHouse, S3-compatible storage. Redis is treated as rebuildable, never the only copy. |
+| Identity | A provider's login service that cannot export password hashes | The platform issues its own tokens (OIDC standard), and password hashes live in our PostgreSQL. |
+| Data volume | Terabytes take days to copy, and egress is billed | Continuous PostgreSQL logical replication to the new provider before the switch, S3 sync for assets, an off-provider backup copy (Step 38). |
+| DNS | Nameserver changes take up to two days to spread | DNS at a provider-neutral host with short TTLs, so switching is a record change. |
+| Observability | Dashboards and alerts built only in CloudWatch | OpenTelemetry, Prometheus and Grafana move with the cluster. |
+| CI/CD | Pipelines tied to one cloud | GitHub Actions builds images; Argo CD deploys from Git to whichever cluster is registered. |
+
+**What it costs.** Running NATS, Agones and observability ourselves is more operations work than a provider's managed equivalent, and a few convenient services (GameLift, DynamoDB, Cognito, SQS, SNS, Lambda) are off the table. This is a deliberate trade for the ability to leave, and for learning the underlying systems (Goal 3).
+
+**How it stays true.** CI runs the full stack on a local kind cluster with the same manifests on every change, which proves nothing depends on AWS. The exit drill (Step 23a) rebuilds staging on a second provider once per phase.
 
 ## Progress tracker
 
@@ -203,6 +230,7 @@ Record each significant decision: date, decision, alternatives considered, reaso
 | 2026-11-14 | Adopt TypeScript (strict), migrating gradually | Keep JavaScript with JSDoc and `tsc --checkJs` | Owner decision for long-term safety at platform scale and with more contributors. Toolchain set up in Step 6; modules migrate as they are touched, shared contracts first. |
 | 2026-12-07 | Learn and run the operations stack on this project: Docker from Step 4a, local Kubernetes (kind or k3d) from Step 16a, Terraform and staged environments from Step 16b, continuous delivery in Step 22a, reliability practice in Step 38a | Stay on a managed platform (Render) throughout; move straight to a paid managed Kubernetes cluster | Owner goal to learn running a platform for millions end to end. Local clusters teach the same Kubernetes concepts at no cost; a paid cluster has a fixed monthly cost not justified at current load (A3). |
 | 2026-12-07 | Production hosting on AWS, starting in ap-south-1 (Mumbai) | Stay on Render; Google Cloud; Azure; low-cost VPS providers | Owner choice. AWS has Indian regions (Mumbai, Hyderabad) and managed versions of the planned stack (EKS, RDS, ElastiCache, CloudFront). Running portable tools on its managed services keeps the skills transferable and lock-in low (A2, A3, A6). |
+| 2026-12-07 | Portable by default: open-protocol services only, adapters for anything provider-specific, a local-cluster check in CI and a provider exit drill (Step 23a). This picks Agones over Amazon GameLift, our own tokens over Amazon Cognito, FCM and APNs over Amazon SNS, and DNS hosted outside AWS | Use AWS-native services freely and accept lock-in | Owner goal to switch providers quickly if needed. Costs more operations work, which also serves the learning goal (Goal 3). |
 
 ## Open questions
 
@@ -210,7 +238,8 @@ Record each significant decision: date, decision, alternatives considered, reaso
 - Monthly AWS budget limit (affects every paid step; see A3).
 - When to move production from Render to AWS (decided in Step 0).
 - Production Kubernetes on AWS: Amazon EKS or k3s on EC2 (decided in Step 16b with the cost model from Step 0).
-- Game server fleet: Agones on EKS or Amazon GameLift (decided in Step 18).
+- Portability target: how fast a full move must be, and how much data loss is acceptable (set in Step 0, measured in Step 23a).
+- Which provider-neutral DNS host, and which second provider the exit drill uses (decided in Step 23a).
 - Mobile app technology: wrapped web app or native shell (affects Step 36).
 - Simulation language: stay in TypeScript or move hot simulation code to Rust/WebAssembly (decided by Step 21 load-test results).
 - Unreliable transport server: Node, or a small Go gateway if Node's WebTransport support is not production-ready (decided in Step 12).
