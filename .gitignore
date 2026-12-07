@@ -5,3 +5,6 @@
 .DS_Store
 /logs
 *.log   
+
+# Local Claude Code settings
+.claude/

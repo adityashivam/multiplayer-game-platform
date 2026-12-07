@@ -6,12 +6,22 @@ import { BUILT_IN_PLATFORM_THEMES, PLATFORM_THEME_VARIABLE_NAMES, validatePlatfo
 
 const THEMES_DIR = new URL("../public/platform/src/data/themes/", import.meta.url);
 
+/**
+ * Read a source file with LF line endings, so checks behave the same on
+ * Windows checkouts where Git writes CRLF (core.autocrlf).
+ * @param {string | URL} file
+ * @returns {string}
+ */
+function readSourceText(file) {
+  return readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+}
+
 test("the committed CSS defaults match the default theme's JSON", () => {
-  assert.equal(readFileSync(PLATFORM_THEME_DEFAULTS_PATH, "utf8"), renderPlatformThemeDefaults(), "run npm run platform:theme-defaults");
+  assert.equal(readSourceText(PLATFORM_THEME_DEFAULTS_PATH), renderPlatformThemeDefaults(), "run npm run platform:theme-defaults");
 });
 
 test("global.scss no longer repeats any theme token by hand", () => {
-  const globalStyles = readFileSync(new URL("../public/platform/src/platform-ui/styles/global.scss", import.meta.url), "utf8");
+  const globalStyles = readSourceText(new URL("../public/platform/src/platform-ui/styles/global.scss", import.meta.url));
   const rootBlock = globalStyles.slice(globalStyles.indexOf(":root {"), globalStyles.indexOf("\n}\n", globalStyles.indexOf(":root {")));
   for (const name of PLATFORM_THEME_VARIABLE_NAMES) assert.ok(!rootBlock.includes(`  ${name}:`), `${name} is defined by hand in global.scss`);
   assert.match(globalStyles, /@use "theme-defaults\.generated";/);
