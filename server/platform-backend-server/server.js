@@ -64,8 +64,8 @@ for (const routeAlias of legacyRoomRouteAliases) {
   });
 }
 
-// Serve per-game clients
-app.get("/games/:gameId/:roomId?", (req, res) => {
+// Serve per-game clients; the room segment is optional.
+app.get("/games/:gameId{/:roomId}", (req, res) => {
   const { gameId } = req.params;
   const game = gameRegistry.getGame(gameId);
   if (!game) {
