@@ -12,7 +12,7 @@ export default defineConfig({
   build: {
     outDir: path.resolve(root, "dist"),
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       external: [
         "/platform/frontend-engine/shareModalBridge.js",
         "/platform/frontend-engine/endGameBridge.js",
